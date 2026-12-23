@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Residue check
+        env:
+          RESIDUE_DENYLIST: ${{ secrets.RESIDUE_DENYLIST }}
+        run: |
+          # Fail-closed: no denylist available (e.g. fork PRs) = red build, never a skip.
+          if [ -z "$RESIDUE_DENYLIST" ]; then echo "residue denylist unavailable - failing closed"; exit 1; fi
+          printf '%s\n' "$RESIDUE_DENYLIST" > "$RUNNER_TEMP/denylist.txt"
+          # -l only: never echo matched pattern text into public CI logs.
+          if grep -rIlEf "$RUNNER_TEMP/denylist.txt" . --exclude-dir=.git; then
+            echo "Personal/internal residue found in the files listed above"; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
